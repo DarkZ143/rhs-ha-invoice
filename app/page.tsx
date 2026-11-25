@@ -12,6 +12,14 @@ const creditLabels = [
 ];
 const POLICY_NUMBER_PREFIX = "RHSP1-261111165000";
 
+function latestEligibleDateOfBirth() {
+  const today = new Date();
+  const year = today.getFullYear() - 18;
+  const month = today.getMonth();
+  const day = Math.min(today.getDate(), new Date(year, month + 1, 0).getDate());
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export default function Home() {
   const [member, setMember] = useState<CoiMemberDetails>({
     name: "",
@@ -23,6 +31,7 @@ export default function Home() {
     hospicash: "",
     healthInsurance: "",
   });
+  const [dobError, setDobError] = useState("");
   const [policySuffix, setPolicySuffix] = useState("");
   const policyNumber = `${POLICY_NUMBER_PREFIX}${policySuffix.trim()}`;
   const [purchaseDate, setPurchaseDate] = useState("");
@@ -31,12 +40,12 @@ export default function Home() {
   const [credits, setCredits] = useState<[string, string, string, string]>(["", "", "", ""]);
   const amount = netPayable.trim() ? Number(netPayable) : Number.NaN;
   const ready = Boolean(
-    member.name.trim() && policySuffix.trim() && purchaseDate && place.trim() &&
+    member.name.trim() && member.dateOfBirth && member.gender && policySuffix.trim() && purchaseDate && place.trim() &&
     Number.isFinite(amount) && amount >= 0 &&
     credits.every((credit) => credit !== "" && Number.isInteger(Number(credit)) && Number(credit) >= 0),
   );
 
-  const documentData: CoiDocumentData | null = member.name.trim() && policySuffix.trim() && Number.isFinite(amount) && amount >= 0
+  const documentData: CoiDocumentData | null = member.name.trim() && member.dateOfBirth && member.gender && policySuffix.trim() && Number.isFinite(amount) && amount >= 0
     ? {
         member: { ...member, phone: member.phone ? `+91${member.phone}` : "" },
         policyNumber,
@@ -76,11 +85,37 @@ export default function Home() {
               </div>
               <div className="field">
                 <label htmlFor="member-dob">Date of birth</label>
-                <input id="member-dob" type="date" value={member.dateOfBirth} onChange={(event) => updateMember("dateOfBirth", event.target.value)} />
+                <input
+                  id="member-dob"
+                  type="date"
+                  value={member.dateOfBirth}
+                  onFocus={(event) => { event.currentTarget.max = latestEligibleDateOfBirth(); }}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const latestAllowed = latestEligibleDateOfBirth();
+                    event.currentTarget.max = latestAllowed;
+                    if (value && value > latestAllowed) {
+                      updateMember("dateOfBirth", "");
+                      setDobError("Member must be at least 18 years old.");
+                    } else {
+                      updateMember("dateOfBirth", value);
+                      setDobError("");
+                    }
+                  }}
+                  aria-describedby="member-dob-help"
+                  required
+                />
+                <p id="member-dob-help" className="help-text">Only members aged 18 or older are eligible.</p>
+                {dobError && <p className="help-text field-error" role="alert">{dobError}</p>}
               </div>
               <div className="field">
                 <label htmlFor="member-gender">Gender</label>
-                <input id="member-gender" value={member.gender} onChange={(event) => updateMember("gender", event.target.value)} />
+                <select id="member-gender" value={member.gender} onChange={(event) => updateMember("gender", event.target.value)} required>
+                  <option value="">Select gender</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Others">Others</option>
+                </select>
               </div>
               <div className="field">
                 <label htmlFor="member-relationship">Relationship</label>
