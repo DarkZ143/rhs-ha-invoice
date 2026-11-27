@@ -4,13 +4,8 @@ import Image from "next/image";
 import { useState } from "react";
 import CoiDocument, { type CoiDocumentData, type CoiMemberDetails } from "@/components/coi-document";
 
-const creditLabels = [
-  "Section 1: Health Coach",
-  "Section 2: Lab Tests & Scans",
-  "Section 3: Tele-Consults / Specialist Visits",
-  "Section 4: Report Review",
-];
-const POLICY_NUMBER_PREFIX = "RHSP1-261111165000";
+const INVOICE_NUMBER_PREFIX = "RHS000";
+const MAX_MEMBERS = 5;
 
 function latestEligibleDateOfBirth() {
   const today = new Date();
@@ -20,35 +15,40 @@ function latestEligibleDateOfBirth() {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-export default function Home() {
-  const [member, setMember] = useState<CoiMemberDetails>({
+function createMember(relationship = ""): CoiMemberDetails {
+  return {
     name: "",
     dateOfBirth: "",
     gender: "",
-    relationship: "SELF",
+    relationship,
     phone: "",
     email: "",
     hospicash: "",
     healthInsurance: "",
-  });
-  const [dobError, setDobError] = useState("");
-  const [policySuffix, setPolicySuffix] = useState("");
-  const policyNumber = `${POLICY_NUMBER_PREFIX}${policySuffix.trim()}`;
+  };
+}
+
+export default function Home() {
+  const [members, setMembers] = useState<CoiMemberDetails[]>([createMember("SELF")]);
+  const [dobErrors, setDobErrors] = useState<string[]>([""]);
+  const [invoiceSuffix, setInvoiceSuffix] = useState("");
+  const invoiceNumber = `${INVOICE_NUMBER_PREFIX}${invoiceSuffix}`;
   const [purchaseDate, setPurchaseDate] = useState("");
   const [place, setPlace] = useState("Noida");
   const [netPayable, setNetPayable] = useState("");
-  const [credits, setCredits] = useState<[string, string, string, string]>(["", "", "", ""]);
+  const [credits, setCredits] = useState<[string, string]>(["", ""]);
   const amount = netPayable.trim() ? Number(netPayable) : Number.NaN;
+  const membersReady = members.every((member) => member.name.trim() && member.dateOfBirth && member.gender);
   const ready = Boolean(
-    member.name.trim() && member.dateOfBirth && member.gender && policySuffix.trim() && purchaseDate && place.trim() &&
+    membersReady && invoiceSuffix && purchaseDate && place.trim() &&
     Number.isFinite(amount) && amount >= 0 &&
     credits.every((credit) => credit !== "" && Number.isInteger(Number(credit)) && Number(credit) >= 0),
   );
 
-  const documentData: CoiDocumentData | null = member.name.trim() && member.dateOfBirth && member.gender && policySuffix.trim() && Number.isFinite(amount) && amount >= 0
+  const documentData: CoiDocumentData | null = membersReady && invoiceSuffix && Number.isFinite(amount) && amount >= 0
     ? {
-        member: { ...member, phone: member.phone ? `+91${member.phone}` : "" },
-        policyNumber,
+        members: members.map((member) => ({ ...member, phone: member.phone ? `+91${member.phone}` : "" })),
+        invoiceNumber,
         purchaseDate,
         place,
         netPayable: amount,
@@ -56,8 +56,18 @@ export default function Home() {
       }
     : null;
 
-  function updateMember<K extends keyof CoiMemberDetails>(field: K, value: CoiMemberDetails[K]) {
-    setMember((current) => ({ ...current, [field]: value }));
+  function updateMember<K extends keyof CoiMemberDetails>(index: number, field: K, value: CoiMemberDetails[K]) {
+    setMembers((current) => current.map((member, item) => item === index ? { ...member, [field]: value } : member));
+  }
+
+  function addMember() {
+    setMembers((current) => current.length < MAX_MEMBERS ? [...current, createMember()] : current);
+    setDobErrors((current) => [...current, ""]);
+  }
+
+  function removeMember(index: number) {
+    setMembers((current) => current.filter((_, item) => item !== index));
+    setDobErrors((current) => current.filter((_, item) => item !== index));
   }
 
   return (
@@ -77,104 +87,121 @@ export default function Home() {
         <aside className="controls">
           <section className="panel">
             <h1>Generate a COI</h1>
-            <p className="panel-intro">Enter the member details manually, then complete the policy and payment details.</p>
-            <div className="member-grid">
-              <div className="field member-full">
-                <label htmlFor="member-name">Member name</label>
-                <input id="member-name" autoComplete="name" value={member.name} onChange={(event) => updateMember("name", event.target.value)} required />
-              </div>
-              <div className="field">
-                <label htmlFor="member-dob">Date of birth</label>
-                <input
-                  id="member-dob"
-                  type="date"
-                  value={member.dateOfBirth}
-                  onFocus={(event) => { event.currentTarget.max = latestEligibleDateOfBirth(); }}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    const latestAllowed = latestEligibleDateOfBirth();
-                    event.currentTarget.max = latestAllowed;
-                    if (value && value > latestAllowed) {
-                      updateMember("dateOfBirth", "");
-                      setDobError("Member must be at least 18 years old.");
-                    } else {
-                      updateMember("dateOfBirth", value);
-                      setDobError("");
-                    }
-                  }}
-                  aria-describedby="member-dob-help"
-                  required
-                />
-                <p id="member-dob-help" className="help-text">Only members aged 18 or older are eligible.</p>
-                {dobError && <p className="help-text field-error" role="alert">{dobError}</p>}
-              </div>
-              <div className="field">
-                <label htmlFor="member-gender">Gender</label>
-                <select id="member-gender" value={member.gender} onChange={(event) => updateMember("gender", event.target.value)} required>
-                  <option value="">Select gender</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Others">Others</option>
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="member-relationship">Relationship</label>
-                <input id="member-relationship" value={member.relationship} onChange={(event) => updateMember("relationship", event.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="member-phone">Phone number</label>
-                <div className="fixed-prefix-control">
-                  <span className="fixed-prefix" aria-hidden="true">+91</span>
-                  <input
-                    id="member-phone"
-                    type="tel"
-                    autoComplete="tel-national"
-                    aria-label="10 digit phone number after +91"
-                    inputMode="numeric"
-                    maxLength={10}
-                    value={member.phone}
-                    onChange={(event) => {
-                      const digits = event.target.value.replace(/\D/g, "");
-                      const nationalNumber = digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
-                      updateMember("phone", nationalNumber.slice(0, 10));
-                    }}
-                    placeholder="10 digit number"
-                  />
-                </div>
-              </div>
-              <div className="field member-full">
-                <label htmlFor="member-email">Email</label>
-                <input id="member-email" type="email" autoComplete="email" value={member.email} onChange={(event) => updateMember("email", event.target.value)} />
-              </div>
-              <div className="field">
-                <label htmlFor="member-hospicash">Hospicash</label>
-                <select id="member-hospicash" value={member.hospicash} onChange={(event) => updateMember("hospicash", event.target.value)}>
-                  <option value="">Select</option><option>Yes</option><option>No</option>
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="member-health-insurance">Health insurance</label>
-                <select id="member-health-insurance" value={member.healthInsurance} onChange={(event) => updateMember("healthInsurance", event.target.value)}>
-                  <option value="">Select</option><option>Yes</option><option>No</option>
-                </select>
-              </div>
+            <p className="panel-intro">Add the parent details first, then add up to four more members.</p>
+            <div className="member-list">
+              {members.map((member, index) => (
+                <section className="member-entry" key={`member-${index}`}>
+                  <div className="member-entry-heading">
+                    <h2>{index === 0 ? "Parent / Primary Member" : `Member ${index + 1}`}</h2>
+                    {index > 0 && (
+                      <button className="text-button" type="button" onClick={() => removeMember(index)}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <div className="member-grid">
+                    <div className="field member-full">
+                      <label htmlFor={`member-${index}-name`}>Member name</label>
+                      <input id={`member-${index}-name`} autoComplete={index === 0 ? "name" : "off"} value={member.name} onChange={(event) => updateMember(index, "name", event.target.value)} required />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`member-${index}-dob`}>Date of birth</label>
+                      <input
+                        id={`member-${index}-dob`}
+                        type="date"
+                        value={member.dateOfBirth}
+                        onFocus={(event) => { event.currentTarget.max = latestEligibleDateOfBirth(); }}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          const latestAllowed = latestEligibleDateOfBirth();
+                          event.currentTarget.max = latestAllowed;
+                          if (value && value > latestAllowed) {
+                            updateMember(index, "dateOfBirth", "");
+                            setDobErrors((current) => current.map((error, item) => item === index ? "Member must be at least 18 years old." : error));
+                          } else {
+                            updateMember(index, "dateOfBirth", value);
+                            setDobErrors((current) => current.map((error, item) => item === index ? "" : error));
+                          }
+                        }}
+                        aria-describedby={`member-${index}-dob-help`}
+                        required
+                      />
+                      <p id={`member-${index}-dob-help`} className="help-text">Only members aged 18 or older are eligible.</p>
+                      {dobErrors[index] && <p className="help-text field-error" role="alert">{dobErrors[index]}</p>}
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`member-${index}-gender`}>Gender</label>
+                      <select id={`member-${index}-gender`} value={member.gender} onChange={(event) => updateMember(index, "gender", event.target.value)} required>
+                        <option value="">Select gender</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Others">Others</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`member-${index}-relationship`}>Relationship</label>
+                      <input id={`member-${index}-relationship`} value={member.relationship} onChange={(event) => updateMember(index, "relationship", event.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`member-${index}-phone`}>Phone number</label>
+                      <div className="fixed-prefix-control">
+                        <span className="fixed-prefix" aria-hidden="true">+91</span>
+                        <input
+                          id={`member-${index}-phone`}
+                          type="tel"
+                          autoComplete={index === 0 ? "tel-national" : "off"}
+                          aria-label={`Member ${index + 1} 10 digit phone number after +91`}
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={member.phone}
+                          onChange={(event) => {
+                            const digits = event.target.value.replace(/\D/g, "");
+                            const nationalNumber = digits.length > 10 && digits.startsWith("91") ? digits.slice(2) : digits;
+                            updateMember(index, "phone", nationalNumber.slice(0, 10));
+                          }}
+                          placeholder="10 digit number"
+                        />
+                      </div>
+                    </div>
+                    <div className="field member-full">
+                      <label htmlFor={`member-${index}-email`}>Email</label>
+                      <input id={`member-${index}-email`} type="email" autoComplete={index === 0 ? "email" : "off"} value={member.email} onChange={(event) => updateMember(index, "email", event.target.value)} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`member-${index}-hospicash`}>Hospicash</label>
+                      <select id={`member-${index}-hospicash`} value={member.hospicash} onChange={(event) => updateMember(index, "hospicash", event.target.value)}>
+                        <option value="">Select</option><option>Yes</option><option>No</option>
+                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`member-${index}-health-insurance`}>Health insurance</label>
+                      <select id={`member-${index}-health-insurance`} value={member.healthInsurance} onChange={(event) => updateMember(index, "healthInsurance", event.target.value)}>
+                        <option value="">Select</option><option>Yes</option><option>No</option>
+                      </select>
+                    </div>
+                  </div>
+                </section>
+              ))}
             </div>
+            <button className="button secondary full add-member-button" type="button" onClick={addMember} disabled={members.length >= MAX_MEMBERS}>
+              {members.length >= MAX_MEMBERS ? "Maximum 5 members" : `Add member (${members.length}/${MAX_MEMBERS})`}
+            </button>
           </section>
 
           <section className="panel">
-            <h2>Policy and payment</h2>
+            <h2>Invoice and payment</h2>
             <div className="field">
-              <label htmlFor="policy-number-suffix">Policy number</label>
+              <label htmlFor="invoice-number-suffix">Invoice No.</label>
               <div className="fixed-prefix-control">
-                <span className="fixed-prefix" aria-hidden="true">{POLICY_NUMBER_PREFIX}</span>
+                <span className="fixed-prefix" aria-hidden="true">{INVOICE_NUMBER_PREFIX}</span>
                 <input
-                  id="policy-number-suffix"
-                  aria-label="Policy number suffix, up to five digits"
-                  value={policySuffix}
-                  onChange={(event) => setPolicySuffix(event.target.value.replace(/\D/g, "").slice(0, 5))}
+                  id="invoice-number-suffix"
+                  aria-label="Invoice number suffix, up to five digits"
+                  value={invoiceSuffix}
+                  onChange={(event) => setInvoiceSuffix(event.target.value.replace(/\D/g, "").slice(0, 5))}
                   inputMode="numeric"
                   maxLength={5}
-                  placeholder="Max 5 digits"
+                  placeholder="Up to 5 digits"
                   required
                 />
               </div>
@@ -191,24 +218,24 @@ export default function Home() {
             <div className="field">
               <label htmlFor="net-payable">Net payable (INR, before GST)</label>
               <input id="net-payable" type="number" min="0" step="0.01" value={netPayable} onChange={(event) => setNetPayable(event.target.value)} required />
-              <p className="help-text">CGST and SGST are calculated at 9% each; total payable updates automatically.</p>
+              <p className="help-text">CGST and SGST are calculated at 9% each; the total is shown in the certificate.</p>
             </div>
           </section>
 
           <section className="panel">
-            <h2>Benefit credits</h2>
-            <p className="help-text">Enter the quantities to print for each section.</p>
+            <h2>Benefits</h2>
+            <p className="help-text">Enter the quantities to print for each benefit.</p>
             <div className="credit-grid">
-              {creditLabels.map((label, index) => (
+              {["Blood Test", "Teleconsultant Online"].map((label, index) => (
                 <div className="field" key={label}>
-                  <label htmlFor={`credits-${index}`}>{label}</label>
+                  <label htmlFor={`credits-${index}`}>{label} credits</label>
                   <input
                     id={`credits-${index}`}
                     type="number"
                     min="0"
                     step="1"
                     value={credits[index]}
-                    onChange={(event) => setCredits((current) => current.map((value, item) => item === index ? event.target.value : value) as [string, string, string, string])}
+                    onChange={(event) => setCredits((current) => current.map((value, item) => item === index ? event.target.value : value) as [string, string])}
                     required
                   />
                 </div>
@@ -218,15 +245,14 @@ export default function Home() {
               {ready ? "Download / Print COI" : "Complete required fields to print"}
             </button>
           </section>
-
         </aside>
 
         <section className="preview-column">
-          <div className="preview-heading"><h2>Document preview</h2><span>2 pages | A4</span></div>
+          <div className="preview-heading"><h2>Document preview</h2><span>1 page | A4</span></div>
           {documentData ? (
             <div className="preview-viewport"><CoiDocument data={documentData} /></div>
           ) : (
-            <div className="preview-empty">Enter a member name and the policy inputs to preview the COI.</div>
+            <div className="preview-empty">Enter the parent details, invoice number, and amount to preview the COI.</div>
           )}
         </section>
       </main>
