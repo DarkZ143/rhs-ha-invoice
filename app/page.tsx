@@ -6,6 +6,13 @@ import CoiDocument, { type CoiDocumentData, type CoiMemberDetails } from "@/comp
 
 const INVOICE_NUMBER_PREFIX = "RHS000";
 const MAX_MEMBERS = 5;
+const RIDER_OPTIONS = [
+  ["personalAccidentCover", "Personal Accident Cover"],
+  ["dailyHospicash", "Daily Hospicash"],
+  ["criticalIllnessBenefit", "Critical Illness Benefit"],
+  ["vectorBorneDisease", "Vector Borne Disease"],
+  ["convalescenceBenefit", "Convalescence Benefit"],
+] as const;
 
 function latestEligibleDateOfBirth() {
   const today = new Date();
@@ -23,8 +30,13 @@ function createMember(relationship = ""): CoiMemberDetails {
     relationship,
     phone: "",
     email: "",
-    hospicash: "",
-    healthInsurance: "",
+    riders: {
+      personalAccidentCover: "",
+      dailyHospicash: "",
+      criticalIllnessBenefit: "",
+      vectorBorneDisease: "",
+      convalescenceBenefit: "",
+    },
   };
 }
 
@@ -39,8 +51,9 @@ export default function Home() {
   const [credits, setCredits] = useState<[string, string]>(["", ""]);
   const amount = netPayable.trim() ? Number(netPayable) : Number.NaN;
   const membersReady = members.every((member) => member.name.trim() && member.dateOfBirth && member.gender);
+  const ridersReady = members.every((member) => RIDER_OPTIONS.every(([key]) => member.riders[key]));
   const ready = Boolean(
-    membersReady && invoiceSuffix && purchaseDate && place.trim() &&
+    membersReady && ridersReady && invoiceSuffix && purchaseDate && place.trim() &&
     Number.isFinite(amount) && amount >= 0 &&
     credits.every((credit) => credit !== "" && Number.isInteger(Number(credit)) && Number(credit) >= 0),
   );
@@ -60,6 +73,12 @@ export default function Home() {
     setMembers((current) => current.map((member, item) => item === index ? { ...member, [field]: value } : member));
   }
 
+  function updateRider(index: number, field: keyof CoiMemberDetails["riders"], value: string) {
+    setMembers((current) => current.map((member, item) => item === index
+      ? { ...member, riders: { ...member.riders, [field]: value } }
+      : member));
+  }
+
   function addMember() {
     setMembers((current) => current.length < MAX_MEMBERS ? [...current, createMember()] : current);
     setDobErrors((current) => [...current, ""]);
@@ -77,16 +96,16 @@ export default function Home() {
           <Image src="/restore-health-services-logo-transparent.png" alt="Restore Health Services" width={470} height={530} priority unoptimized />
           <div>
             <div className="brand-name">Restore Health Services</div>
-            <div className="brand-caption">Certificate of Insurance</div>
+            <div className="brand-caption">Member Benefit Page</div>
           </div>
         </div>
-        <div className="topbar-note">A4 document | 365-day policy period</div>
+        <div className="topbar-note">A4 document | 365-day benefit period</div>
       </header>
 
       <main className="workspace">
         <aside className="controls">
           <section className="panel">
-            <h1>Generate a COI</h1>
+            <h1>Generate a Benefit Page</h1>
             <p className="panel-intro">Add the parent details first, then add up to four more members.</p>
             <div className="member-list">
               {members.map((member, index) => (
@@ -167,17 +186,21 @@ export default function Home() {
                       <label htmlFor={`member-${index}-email`}>Email</label>
                       <input id={`member-${index}-email`} type="email" autoComplete={index === 0 ? "email" : "off"} value={member.email} onChange={(event) => updateMember(index, "email", event.target.value)} />
                     </div>
-                    <div className="field">
-                      <label htmlFor={`member-${index}-hospicash`}>Hospicash</label>
-                      <select id={`member-${index}-hospicash`} value={member.hospicash} onChange={(event) => updateMember(index, "hospicash", event.target.value)}>
-                        <option value="">Select</option><option>Yes</option><option>No</option>
-                      </select>
-                    </div>
-                    <div className="field">
-                      <label htmlFor={`member-${index}-health-insurance`}>Health insurance</label>
-                      <select id={`member-${index}-health-insurance`} value={member.healthInsurance} onChange={(event) => updateMember(index, "healthInsurance", event.target.value)}>
-                        <option value="">Select</option><option>Yes</option><option>No</option>
-                      </select>
+                    <div className="member-full rider-fields">
+                      <div className="rider-fields-heading">
+                        <span>Rider cover</span>
+                        <span>Choose Yes or No for each</span>
+                      </div>
+                      <div className="rider-input-grid">
+                        {RIDER_OPTIONS.map(([key, label]) => (
+                          <div className="field" key={key}>
+                            <label htmlFor={`member-${index}-${key}`}>{label}</label>
+                            <select id={`member-${index}-${key}`} value={member.riders[key]} onChange={(event) => updateRider(index, key, event.target.value)} required>
+                              <option value="">Select</option><option>Yes</option><option>No</option>
+                            </select>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -209,7 +232,7 @@ export default function Home() {
             <div className="field">
               <label htmlFor="purchase-date">Date of purchase</label>
               <input id="purchase-date" type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} required />
-              <p className="help-text">Expiry is calculated exactly 365 calendar days after purchase.</p>
+              <p className="help-text">Benefit end date is calculated exactly 365 calendar days after purchase.</p>
             </div>
             <div className="field">
               <label htmlFor="place">Place</label>
@@ -218,7 +241,7 @@ export default function Home() {
             <div className="field">
               <label htmlFor="net-payable">Net payable (INR, before GST)</label>
               <input id="net-payable" type="number" min="0" step="0.01" value={netPayable} onChange={(event) => setNetPayable(event.target.value)} required />
-              <p className="help-text">CGST and SGST are calculated at 9% each; the total is shown in the certificate.</p>
+              <p className="help-text">CGST and SGST are calculated at 9% each; the total is shown on the benefit page.</p>
             </div>
           </section>
 
@@ -242,17 +265,17 @@ export default function Home() {
               ))}
             </div>
             <button className="button full" type="button" disabled={!ready} onClick={() => window.print()}>
-              {ready ? "Download / Print COI" : "Complete required fields to print"}
+              {ready ? "Print / Save Benefit Page" : "Complete required fields to print"}
             </button>
           </section>
         </aside>
 
         <section className="preview-column">
-          <div className="preview-heading"><h2>Document preview</h2><span>1 page | A4</span></div>
+          <div className="preview-heading"><h2>Benefit page preview</h2><span>1 page | A4</span></div>
           {documentData ? (
             <div className="preview-viewport"><CoiDocument data={documentData} /></div>
           ) : (
-            <div className="preview-empty">Enter the parent details, invoice number, and amount to preview the COI.</div>
+            <div className="preview-empty">Enter the primary member details, invoice number, and amount to preview the benefit page.</div>
           )}
         </section>
       </main>
